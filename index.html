@@ -1068,10 +1068,24 @@ let tt;function toast(m){const el=document.getElementById('toast');el.textConten
 /* Plan-Generator: Sätze pro Muskel und Woche, verteilt auf die Trainingstage */
 const GR={br:'Brust',ru:'Rücken',sc:'Schultern',bi:'Bizeps',tr:'Trizeps',qu:'Beine vorne',hi:'Beine hinten und Po',wa:'Waden',ba:'Bauch'};
 const UP=['br','ru','sc','bi','tr'],LO=['qu','hi','wa'],GORD=['qu','hi','br','ru','sc','tr','bi','wa','ba'];
-const BASE={br:8,ru:8,sc:6,bi:4,tr:4,qu:8,hi:6,wa:4,ba:4};
+const BASE={br:8,ru:8,sc:8,bi:5,tr:5,qu:8,hi:6,wa:4,ba:4};
 const DT={GK:['Ganzkörper',GORD],O:['Oberkörper',['br','ru','sc','tr','bi','ba']],U:['Unterkörper',['qu','hi','wa','ba']],PU:['Push',['br','sc','tr']],PL:['Pull',['ru','sc','bi','ba']],BE:['Beine',['qu','hi','wa','ba']],
   BT:['Brust und Trizeps',['br','tr']],RB:['Rücken und Bizeps',['ru','bi','ba']],BS:['Beine und Schultern',['qu','hi','wa','sc']],SA:['Schultern und Arme',['sc','tr','bi','ba']],
   BRU:['Brust',['br','ba']],RUE:['Rücken',['ru','ba']],SCH:['Schultern',['sc','ba']],ARM:['Arme',['tr','bi']],CA:['Ausdauer und Bauch',['ba']]};
+/* Teilbereiche: damit Schultern, Rücken und Beine hinten nicht nur aus einer Bewegung bestehen */
+const SUBS={sc:{s:.4,h:.35,v:.25},ru:{o:.5,r:.5},hi:{p:.4,b:.35,k:.25}};
+const SUBN={scv:'Schulter vorne',scs:'Schulter seitlich',sch:'Schulter hinten',ruo:'Ziehen von oben (Latzug, Klimmzug)',rur:'Rudern',hip:'Po',hib:'Beinbeuger',hik:'Hüftbeuge (RDL, Kreuzheben)'};
+const SUB={};
+[['sc','v','schulterdruecken_kh,schulterpresse,smith_schulter,pike,pike_erhoeht,frontheben'],['sc','s','seitheben,seitheben_kabel,seitheben_maschine'],['sc','h','facepull,reverse_butterfly,kabel_reverse_fly,ring_facepull,ring_y,snow_angel,barren_shrugs'],
+ ['ru','o','latzug,latzug_eng,latzug_maschine,klimmzuege,negativ_klimmzug,klimmzug_assist,klimmzug_untergriff,klimmzug_breit,ueberzuege_kabel,pullover_maschine,haengen,hangeln,schulterblatt_klimmzug'],
+ ['ru','r','rudern_kabel,rudern_maschine,kh_rudern,langhantelrudern,tisch_rudern,reck_rudern,ring_rudern,reck_rudern_untergriff,tbar_rudern,kabelrudern_einarmig,rudern_brustgestuetzt'],
+ ['hi','p','hipthrust,hipthrust_maschine,hipthrust_bank,hipthrust_einbeinig,glute_bridge,einbeinige_bridge,glute_maschine,abduktoren,frosch_pumpe,kabel_pullthrough'],
+ ['hi','b','beinbeuger,beinbeuger_liegend,nordic_curl,park_nordic'],['hi','k','rdl,kreuzheben,einbeinig_rdl,hyperextension,rueckenstrecker_maschine']].forEach(([g,k,l])=>l.split(',').forEach(id=>{SUB[id]=k}));
+const subOk=(g,k)=>EX.some(e=>e.g===g&&SUB[e.id]===k&&!(S.setup.ban||[]).includes(e.id)&&Object.values(S.setup.days).some(pl=>avail(e,pl)));
+function subGaps(src,g,t){if(!SUBS[g])return[];const n={};src.forEach(x=>{const k=SUB[x[4]];if(x[3]===1&&k)n[k]=(n[k]||0)+x[2]});return Object.keys(SUBS[g]).filter(k=>SUBREQ.has(g+k)&&!n[k]&&SUBS[g][k]*t>=2&&subOk(g,k))}
+/* Vordere Schulter und Hüftbeuge bekommen genug über Drücken und Grundübungen, sie gelten nicht als Lücke */
+const SUBREQ=new Set(['scs','sch','ruo','rur','hip','hib']);
+let SUBU={};
 const REAR=new Set(['facepull','reverse_butterfly','snow_angel']),PO=new Set(['hipthrust','glute_bridge','einbeinige_bridge','rdl','einbeinig_rdl']);
 const GOALS=[['muskel','Muskelaufbau'],['kraft','Kraft'],['fit','Straffen und Fitness'],['abnehmen','Abnehmen']];
 const GOALPAD={muskel:{x:0,y:.1},kraft:{x:0,y:.45},fit:{x:0,y:-.25},abnehmen:{x:0,y:-.5}};
@@ -1115,9 +1129,13 @@ const inPl=(e,pl)=>pl==='c'?parkOk(e):(e.pl==='b'||e.pl===pl);
 const avail=(e,pl)=>inPl(e,pl)&&e.lvl<=S.setup.lvl;
 function pick(g,pl,type,items,used,first,comp){
   let c=EX.filter(e=>e.g===g&&avail(e,pl)&&!items.some(i=>i.id===e.id)&&!(S.setup.ban||[]).includes(e.id));
-  if(g==='sc'&&type==='PL'){const f=c.filter(e=>REAR.has(e.id));if(f.length)c=f}
-  else if(g==='sc'&&first){const f=c.filter(e=>!REAR.has(e.id));if(f.length)c=f}
   if(g==='hi'&&(S.setup.focus||[]).includes('po')){const f=c.filter(e=>PO.has(e.id));if(f.length)c=f}
+  /* Teilbereich mit dem größten Rückstand in dieser Woche, nicht zweimal derselbe am selben Tag */
+  const SB=SUBS[g];if(SB){const have=new Set(c.map(e=>SUB[e.id]).filter(Boolean)),today=new Set(items.map(i=>EXM[i.id]&&EXM[i.id].g===g&&SUB[i.id]).filter(Boolean));let best=null,bs=1e9;
+    for(const k in SB){if(!have.has(k))continue;let v=(SUBU[g+k]||0)/SB[k]+(today.has(k)?100:0);if(g==='sc'&&type==='PL')v+=k==='h'?-50:k==='v'?50:0;if(v<bs){bs=v;best=k}}
+    if(best)c=c.filter(e=>SUB[e.id]===best)}
+  /* Dieselbe Übung höchstens 2x pro Woche */
+  {const f=c.filter(e=>(used[e.id]||0)<2);if(f.length)c=f}
   const mp=pl==='g'&&S.setup.mach!==false,er=e=>({m:0,k:1,w:2,d:3,b:4})[eqOf(e)],key=e=>(mp?er(e)*10:0)+((first||comp)?(e.c?0:4):(e.c?4:0))+((!e.c&&e.s)?0:1);
   const easy=e=>pl!=='g'&&EASY.has(e.id)?6:0,k2=e=>key(e)+easy(e);
   c.sort((a,b)=>k2(a)-k2(b)||(used[a.id]||0)-(used[b.id]||0)||a.i-b.i);
@@ -1131,10 +1149,10 @@ function genPlan(){
   const el=types.map(t=>new Set(DT[t][1])),extra=types.map(()=>[]);
   if(n)for(const g of GORD)if(T[g]>0&&!el.some(s=>s.has(g))){let b=0;el.forEach((s,i)=>{if(s.size<el[b].size)b=i});el[b].add(g);extra[b].push(g)}
   const fr={};GORD.forEach(g=>{fr[g]=el.filter(s=>s.has(g)).length});
-  const C=cardioMin(),caN=types.filter(t=>t==='CA').length,used={},days={};let fin=0;
+  const C=cardioMin(),caN=types.filter(t=>t==='CA').length,used={},days={},cut={};let fin=0;SUBU={};
   const alloc=types.map(()=>({})),load=types.map(()=>0);
   for(const g of GORD){if(!(T[g]>0))continue;const E=el.map((s,i)=>s.has(g)?i:-1).filter(i=>i>=0);if(!E.length)continue;
-    const nS=T[g]<4?1:Math.min(E.length,Math.max(2,Math.round(T[g]/3))),ch=E.slice().sort((x,y)=>load[x]-load[y]||x-y).slice(0,nS);
+    const nS=T[g]<3?1:Math.min(E.length,Math.max(2,Math.round(T[g]/3))),ch=E.slice().sort((x,y)=>load[x]-load[y]||x-y).slice(0,nS);
     let rem=T[g];ch.forEach((d,q)=>{const s=Math.min(cap,Math.max(2,Math.round(rem/(nS-q))));alloc[d][g]=s;rem-=s;load[d]+=s})}
   wds.forEach((wd,i)=>{
     const pl=S.setup.days[wd],type=types[i],items=[{id:'warm',sets:1,v:300}];
@@ -1144,11 +1162,13 @@ function genPlan(){
       const fs=new Set((S.setup.focus||[]).flatMap(f=>FG[f]||[])),base=S.setup.dur==='auto'?(S.setup.lvl===1?60:75)+Math.min(cm,15):S.setup.dur;
       const budget=base*60/k-330-cm*60-(w.f>=.5?300:0),per=x=>(x.s*(['qu','hi','br','ru'].includes(x.g)?165:125)+45)*(S.setup.ss?.75:1),sum=()=>sg.reduce((a,x)=>a+per(x),0);
       if(sum()>budget){const fix=sg.filter(x=>fs.has(x.g)).reduce((a,x)=>a+per(x),0),f=Math.max(.2,(budget-fix)/Math.max(1,sum()-fix));sg.forEach(x=>{if(!fs.has(x.g))x.s=Math.max(mn(x.g),Math.floor(x.s*f))});
-        for(const g of['ba','wa','bi','tr','sc','hi','ru','br','qu']){if(sum()<=budget+60||sg.length<=2)break;if(fs.has(g))continue;const q=sg.findIndex(x=>x.g===g);if(q>=0)sg.splice(q,1)}}
+        for(const g of['ba','wa','bi','tr','sc','hi','ru','br','qu']){if(sum()<=budget+60||sg.length<=2)break;if(fs.has(g))continue;const q=sg.findIndex(x=>x.g===g);if(q<0)continue;
+          /* Nur kürzen, wenn der Muskel an einem anderen Tag dieser Woche noch drankommt */
+          if(alloc.filter(a=>a[g]).length-(cut[g]||0)<=1)continue;cut[g]=(cut[g]||0)+1;sg.splice(q,1)}}
     }
     sg.forEach(({g,s})=>{
-      const big=['br','ru','qu','hi','sc'].includes(g),ne=s<=4?1:s<=7?2:3,base=Math.floor(s/ne);let r=s-base*ne;
-      for(let q=0;q<ne;q++){const e=pick(g,pl,type,items,used,q===0&&big,w.f>=.35);if(!e)break;const st=Math.min(4,base+(r>0?1:0));if(r>0)r--;items.push({id:e.id,sets:st});used[e.id]=(used[e.id]||0)+1}
+      const big=['br','ru','qu','hi','sc'].includes(g),ne=s<=4?(g==='sc'&&s===4?2:1):s<=7?2:3,base=Math.floor(s/ne);let r=s-base*ne;
+      for(let q=0;q<ne;q++){const e=pick(g,pl,type,items,used,q===0&&big,w.f>=.35);if(!e)break;const st=Math.min(4,base+(r>0?1:0));if(r>0)r--;items.push({id:e.id,sets:st});used[e.id]=(used[e.id]||0)+1;if(SUB[e.id])SUBU[g+SUB[e.id]]=(SUBU[g+SUB[e.id]]||0)+st}
     });
     if(w.f>=.5&&['GK','O','U'].includes(type)&&!(fin++%2)){const e=pick('fk',pl,type,items,used,false,false);if(e){items.push({id:e.id,sets:3});used[e.id]=(used[e.id]||0)+1}}
     if(cm>0){const cs=EX.filter(e=>e.g==='ca'&&avail(e,pl)).sort((a,b)=>(used[a.id]||0)-(used[b.id]||0)||a.i-b.i),e=(pl==='g'||cm>=15)?cs.find(x=>x.lo>=300):cs.find(x=>x.lo<300);
@@ -1159,7 +1179,7 @@ function genPlan(){
     days[wd]={pl,type,title,items};
   });
   const PT={};GORD.forEach(g=>{PT[g]=0});for(const wd in days)days[wd].items.forEach(it=>{const e=EXM[it.id];if(PT[e.g]!=null&&e.g!=='ca')PT[e.g]+=it.sets});
-  S.plan={ver:6,days,T:PT,types,C,wk:ymd(monday(Date.now()))};
+  S.plan={ver:7,days,T:PT,types,C,wk:ymd(monday(Date.now()))};
   for(const wd in days){const d=days[wd];d.items=d.items.map(it=>{const sw=S.swaps[wd+':'+it.id];if(!sw)return it;if(sw==='-')return null;const e=EXM[sw];return e&&avail(e,d.pl)?{id:sw,o:it.id,ss:it.ss,sets:it.sets,v:e.t==='t'&&e.lo>=300?Math.max(e.lo,it.v||0):undefined}:it}).filter(Boolean)}
   rebuildSore();save();
 }
@@ -1393,7 +1413,7 @@ function ensureWeek(){
 }
 function makeReview(lt,mt,k,n,wk){
   const L=H().filter(h=>h.start>=lt&&h.start<mt),D=volOf(L.flatMap(h=>h.items.map(it=>[it.id,0,it.sets.length]))).v,T=targets(),C=cyc(),cw=C.w,f=CYC[S.meso.prev??((cw+5)%6)]/CYC[cw],short=[];
-  GORD.forEach(g=>{const t=Math.round((T[g]||0)*f);if(t>0&&D[g]<t*.6&&!(S.wk&&S.wk.wk===ymd(lt)&&(S.wk.omit||[]).includes(g)))short.push([g,D[g]/t])});short.sort((a,b)=>a[1]-b[1]);
+  GORD.forEach(g=>{const t=Math.round((T[g]||0)*f);if(t>0&&(T[g]||0)>=4&&D[g]<t*.6&&!(S.wk&&S.wk.wk===ymd(lt)&&(S.wk.omit||[]).includes(g)))short.push([g,D[g]/t])});short.sort((a,b)=>a[1]-b[1]);
   const sh=short.slice(0,2).map(x=>x[0]),adj=[],boost=k>=n?sh:[];
   if(boost.length){S.boost={wk,gs:boost};adj.push(`${boost.map(g=>GR[g]).join(' und ')} ${boost.length>1?'bekommen':'bekommt'} diese Woche etwa 25 % mehr Sätze.`)}
   if(k&&k<n)adj.push('Die Woche startet mit dem Training, das zuletzt ausgefallen ist. So kommt kein Muskel zu kurz.');
@@ -1555,7 +1575,7 @@ const mcol=i=>i<0?'var(--fill)':MST[i][1];
 const FMAP={br:'brust',ru:'ruecken',sc:'schultern',bi:'arme',tr:'arme',qu:'beine',hi:'po',ba:'bauch'};
 let mmode=null;
 function volOf(list){const v={},src={};GORD.forEach(g=>{v[g]=0;src[g]=[]});
-  list.forEach(([id,wd,n])=>{const e=EXM[id];if(!e||id==='warm'||e.g==='ca'||!n)return;if(v[e.g]!=null){v[e.g]+=n;src[e.g].push([e.name,wd,n,1])}e.sec.forEach(g=>{if(v[g]!=null){v[g]+=n/2;src[g].push([e.name,wd,n,.5])}})});
+  list.forEach(([id,wd,n])=>{const e=EXM[id];if(!e||id==='warm'||e.g==='ca'||!n)return;if(v[e.g]!=null){v[e.g]+=n;src[e.g].push([e.name,wd,n,1,id])}e.sec.forEach(g=>{if(v[g]!=null){v[g]+=n/2;src[g].push([e.name,wd,n,.5,id])}})});
   return{v,src}}
 const planVol=()=>volOf(Object.keys(S.plan.days).flatMap(wd=>dayItems(wd,S.plan.days[wd].pl,false).map(it=>[it.id,+wd,it.sets||0])));
 const doneVol=()=>{const now=Date.now();return volOf(H().filter(h=>h.start>now-7*DAY).flatMap(h=>h.items.map(it=>[it.id,wdOf(h.start),it.sets.length])))};
@@ -1567,11 +1587,12 @@ function bodyMap(st){
 function muscleCard(){
   if(mmode==='recovery'){const R=recovery(),st=Object.fromEntries(GORD.map(g=>[g,R[g].status]));return`<h2 class="sh">Muskeln</h2><section class="card">${segc('mmode',[['done','7 Tage'],['plan','Wochenplan'],['recovery','Erholung']],'recovery','Ansicht')}${bodyMap(st)}<div class="mleg">${[['Erholt','var(--green)'],['Teilweise','var(--yellow)'],['Frisch belastet','var(--red)']].map(([l,c])=>`<span><i class="dot" style="--c:${c}"></i>${l}</span>`).join('')}</div><p class="lf">Orientierung aus deinem Verlauf. Unter 48 Stunden nach mindestens 6 Sätzen gibt es heute einen Satz weniger, mindestens 2.</p></section><div class="list">${GORD.map(g=>`<button class="cell" data-act="muscle" data-g="${g}"><i class="dot" style="--c:${mcol(st[g])}"></i><span class="ct"><b>${GR[g]}</b><small>${R[g].last?`Zuletzt vor ${Math.floor(R[g].hours)} Stunden, ${kg(R[g].sets)} Sätze`:'Noch kein Training im Verlauf'}</small></span></button>`).join('')}</div>`}
   const T=targets(),D=doneVol(),P=planVol(),any=GORD.some(g=>D.v[g]>0),mm=mmode||(any?'done':'plan'),V=mm==='done'?D.v:P.v,st={};
-  GORD.forEach(g=>{st[g]=mstat(V[g],T[g])});
+  const SRC=mm==='done'?D.src:P.src,gaps=GORD.flatMap(g=>T[g]>0?subGaps(SRC[g],g,T[g]).map(k=>g+k):[]);
+  GORD.forEach(g=>{st[g]=mstat(V[g],T[g]);if(st[g]===0&&gaps.some(x=>x.slice(0,2)===g))st[g]=1});
   const low=GORD.filter(g=>st[g]>=2),f1=x=>kg(Math.round(x*2)/2);
   return`<h2 class="sh">Muskeln</h2><section class="card">${segc('mmode',[['done','7 Tage'],['plan','Wochenplan'],['recovery','Erholung']],mm,'Ansicht')}${bodyMap(st)}
     <div class="mleg">${MST.map(([l,c])=>`<span><i class="dot" style="--c:${c}"></i>${l}</span>`).join('')}</div>
-    <p class="msum">${low.length?`${mm==='done'?'Zu wenig trainiert':'Im Plan zu kurz'}: ${low.map(g=>GR[g]).join(', ')}.`:mm==='done'?'Alle Muskeln sind gut trainiert.':'Der Plan deckt alle Muskeln gut ab.'}</p></section>
+    <p class="msum">${low.length?`${mm==='done'?'Zu wenig trainiert':'Im Plan zu kurz'}: ${low.map(g=>GR[g]).join(', ')}.`:gaps.length?'':mm==='done'?'Alle Muskeln sind gut trainiert.':'Der Plan deckt alle Muskeln gut ab.'}${gaps.length?` Ohne direkte Sätze: ${gaps.map(k=>SUBN[k]).join(', ')}.`:''}</p></section>
   <div class="list">${GORD.filter(g=>T[g]>0).map(g=>`<button class="cell mrow" data-act="muscle" data-g="${g}"><i class="dot" style="--c:${mcol(st[g])}"></i><span class="ct"><b>${GR[g]}</b>${bar('m'+g,V[g]/T[g]*100,mcol(st[g]))}</span><span class="cv num">${f1(V[g])} / ${T[g]}</span>${ic('chev','chev')}</button>`).join('')}</div>
   <p class="lf">Sätze pro Woche im Vergleich zum Ziel. Übungen zählen für ihren Hauptmuskel ganz und für Nebenmuskeln halb, zum Beispiel Bankdrücken auch halb für Trizeps und Schultern.</p>`;
 }
@@ -1586,6 +1607,7 @@ function muscleSheet(g){
   else if(sd>=1)tip=`<p class="tip">Der Plan passt. Wenn du die geplanten Trainings dieser Woche schaffst, ist auch ${GR[g]} im Ziel.</p>`;
   openSheet(`<h3>${GR[g]}</h3><p class="muted">Ziel: etwa ${t} Sätze pro Woche.</p>
     <div class="stats" style="grid-template-columns:1fr 1fr"><div><b>${f1(D.v[g])}</b><span><i class="dot" style="--c:${mcol(sd)}"></i>Letzte 7 Tage</span></div><div><b>${f1(P.v[g])}</b><span><i class="dot" style="--c:${mcol(sp)}"></i>Plan pro Woche</span></div></div>${tip}
+    ${SUBS[g]?`<h3 class="lh">Teilbereiche, direkte Sätze</h3><div class="list">${Object.keys(SUBS[g]).map(k=>{const c=src=>src.filter(x=>x[3]===1&&SUB[x[4]]===k).reduce((a,x)=>a+x[2],0),p=c(P.src[g]),d=c(D.src[g]);return`<div class="cell"><span class="ct"><b>${SUBN[g+k]}</b><small>Plan ${p}, letzte 7 Tage ${d}</small></span>${!p&&SUBREQ.has(g+k)&&SUBS[g][k]*t>=2&&subOk(g,k)?'<span class="cv" style="color:var(--orange)">Fehlt</span>':''}</div>`}).join('')}</div>`:''}
     <h3 class="lh">Im Plan</h3><div class="list">${rows(P.src[g],'Keine Übung im Plan trainiert diesen Muskel.')}</div>
     <h3 class="lh">Letzte 7 Tage</h3><div class="list">${rows(D.src[g],'In den letzten 7 Tagen nicht trainiert.')}</div>`);
 }
@@ -2055,10 +2077,10 @@ function act(b){
     case'goal':touch();S.setup.goal=v;S.setup.pad=Object.assign({},GOALPAD[v]);genPlan();render();break;
     case'focus':{touch();const f=S.setup.focus=S.setup.focus||[],q=f.indexOf(v);q<0?f.push(v):f.splice(q,1);genPlan();render();break}
     case'profiles':profSheet();break;
-    case'pswitch':if(id!==PR.active){hideRest();TOK=null;TEAM=null;TEAMAT=0;PR.active=id;savePR();S=loadProfile(id);ovWd=ovPl=backupText=null;pasteOpen=false;undoSnap=null;if(!S.onb){ensureWeek();if(!S.plan||S.plan.ver!==6||S.plan.wk!==ymd(monday(Date.now())))genPlan()}if(S.session){wake();if(S.session.rest)showRest()}closeSheet();tab='heute';window.scrollTo(0,0);render('enter');toast(`Hallo ${me().name}`)}else closeSheet();break;
+    case'pswitch':if(id!==PR.active){hideRest();TOK=null;TEAM=null;TEAMAT=0;PR.active=id;savePR();S=loadProfile(id);ovWd=ovPl=backupText=null;pasteOpen=false;undoSnap=null;if(!S.onb){ensureWeek();if(!S.plan||S.plan.ver!==7||S.plan.wk!==ymd(monday(Date.now())))genPlan()}if(S.session){wake();if(S.session.rest)showRest()}closeSheet();tab='heute';window.scrollTo(0,0);render('enter');toast(`Hallo ${me().name}`)}else closeSheet();break;
     case'pnew':{undoSnap=null;const pid='p'+uid();PR.list.push({id:pid,name:'Neues Profil'});PR.active=pid;savePR();S=defaults();S.onb=true;OB=obDefaults();save();hideRest();closeSheet();tab='heute';render();window.scrollTo(0,0);break}
     case'prename':{const t=document.getElementById('prn'),nm=t&&t.value.trim();if(nm){me().name=nm.slice(0,24);savePR();profSheet();render();toast('Umbenannt')}break}
-    case'pdel':if(was==='pdel'&&PR.list.length>1){const old=PR.active;try{localStorage.removeItem(dkey(old))}catch(e){}PR.list=PR.list.filter(p=>p.id!==old);PR.active=PR.list[0].id;savePR();S=loadProfile(PR.active);armed=null;undoSnap=null;hideRest();closeSheet();if(!S.onb){ensureWeek();if(!S.plan||S.plan.ver!==6||S.plan.wk!==ymd(monday(Date.now())))genPlan()}render();toast('Profil gelöscht')}else{armed='pdel';profSheet()}break;
+    case'pdel':if(was==='pdel'&&PR.list.length>1){const old=PR.active;try{localStorage.removeItem(dkey(old))}catch(e){}PR.list=PR.list.filter(p=>p.id!==old);PR.active=PR.list[0].id;savePR();S=loadProfile(PR.active);armed=null;undoSnap=null;hideRest();closeSheet();if(!S.onb){ensureWeek();if(!S.plan||S.plan.ver!==7||S.plan.wk!==ymd(monday(Date.now())))genPlan()}render();toast('Profil gelöscht')}else{armed='pdel';profSheet()}break;
     case'obg':OB.goal=v;render();break;
     case'obf':{const q=OB.focus.indexOf(v);q<0?OB.focus.push(v):OB.focus.splice(q,1);render();break}
     case'obl':OB.lvl=+v;render();break;
@@ -2072,7 +2094,7 @@ function act(b){
       S.setup=Object.assign(defaults().setup,{days:Object.fromEntries(D.map(d=>[d,OB.pl])),lvl:OB.lvl,goal:OB.goal,focus:OB.focus.slice(),park:OB.park.slice(),pad:Object.assign({},GOALPAD[OB.goal])});
       const b=num(OB.bw);if(b>=30&&b<=250)S.body=[{d:ymd(Date.now()),kg:r2(b)}];
       delete S.onb;genPlan();tab='heute';window.scrollTo(0,0);render('enter');toast('Dein Plan steht.');break}
-    case'obcancel':{const old=PR.active;try{localStorage.removeItem(dkey(old))}catch(e){}PR.list=PR.list.filter(p=>p.id!==old);PR.active=PR.list[0].id;savePR();S=loadProfile(PR.active);if(!S.onb){ensureWeek();if(!S.plan||S.plan.ver!==6||S.plan.wk!==ymd(monday(Date.now())))genPlan()}render();break}
+    case'obcancel':{const old=PR.active;try{localStorage.removeItem(dkey(old))}catch(e){}PR.list=PR.list.filter(p=>p.id!==old);PR.active=PR.list[0].id;savePR();S=loadProfile(PR.active);if(!S.onb){ensureWeek();if(!S.plan||S.plan.ver!==7||S.plan.wk!==ymd(monday(Date.now())))genPlan()}render();break}
     case'firstok':{const it=s.items[s.idx];if(!(it.w>0)){toast('Trag zuerst ein Gewicht ein.');break}it.first=false;it.sets.forEach(x=>{if(!x.done)x.w=it.w});save();render();break}
     case'dur':touch();S.setup.dur=v==='auto'?'auto':+v;genPlan();render();break;
     case'lvl':touch();S.setup.lvl=+v;genPlan();render();break;
@@ -2149,7 +2171,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 /* Start */
 inviteFromUrl();
 ensureWeek();
-if(!S.plan||S.plan.ver!==6||S.plan.wk!==ymd(monday(Date.now())))genPlan();
+if(!S.plan||S.plan.ver!==7||S.plan.wk!==ymd(monday(Date.now())))genPlan();
 setTimeout(()=>sync(),1500);
 setTimeout(inviteCheck,1800);
 checkStale();
